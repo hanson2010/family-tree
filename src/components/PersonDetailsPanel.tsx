@@ -12,7 +12,7 @@ import { formatOtherNames } from '@/lib/other-names';
 import { WebLink } from '@/components/WebLink';
 import { compareByBirth } from '@/lib/tree-layout';
 import { zodiacAnimal, zodiacEmoji } from '@/lib/zodiac';
-import { GitBranch, GitMerge, Lock, MousePointerClick, Network, Pencil, Trash2 } from 'lucide-react';
+import { Download, GitBranch, GitMerge, Lock, MousePointerClick, Network, Pencil, Trash2 } from 'lucide-react';
 
 interface PersonDetailsPanelProps {
   person: Person | null;
@@ -26,6 +26,8 @@ interface PersonDetailsPanelProps {
   /** Merge another person into this one */
   onMerge?: (person: Person) => void;
   onChangeRelationships?: (person: Person) => void;
+  /** Export this person's family */
+  onExport?: () => void;
   /** Leave the search and show this person's family tree; given while a search is shown */
   onShowFamily?: (person: Person) => void;
 }
@@ -38,6 +40,7 @@ interface RelativeGroup {
 const OTHER_TYPE_LABELS: Partial<Record<RelationshipType, TranslationKey>> = {
   [RelationshipType.CONCUBINE]: 'concubine',
   [RelationshipType.BETROTHED]: 'betrothed',
+  [RelationshipType.PARTNER]: 'partner',
   [RelationshipType.ADOPTIVE_PARENT]: 'adoptiveParent',
   [RelationshipType.FOSTER_PARENT]: 'fosterParent',
   [RelationshipType.SWORN_SIBLING]: 'swornSibling',
@@ -49,6 +52,7 @@ const OTHER_TYPE_ORDER: RelationshipType[] = [
   RelationshipType.FOSTER_PARENT,
   RelationshipType.CONCUBINE,
   RelationshipType.BETROTHED,
+  RelationshipType.PARTNER,
   RelationshipType.SWORN_SIBLING,
 ];
 
@@ -85,6 +89,7 @@ export function PersonDetailsPanel({
   onDelete,
   onMerge,
   onChangeRelationships,
+  onExport,
   onShowFamily,
 }: PersonDetailsPanelProps) {
   const { t, locale } = useLocale();
@@ -308,6 +313,12 @@ export function PersonDetailsPanel({
             >
               <GitBranch className="mr-2 h-4 w-4" />
               {t('changeRelationship')}
+            </Button>
+          )}
+          {onExport && (
+            <Button variant="outline" size="sm" className="w-full justify-start bg-card" onClick={onExport}>
+              <Download className="mr-2 h-4 w-4" />
+              {t('exportTree')}
             </Button>
           )}
           {canEdit && (

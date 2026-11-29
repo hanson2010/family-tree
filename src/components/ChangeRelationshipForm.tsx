@@ -24,6 +24,7 @@ import { RelationshipType as RelType, Gender as GenderEnum } from '@/types';
 import { compareByBirth } from '@/lib/tree-layout';
 import { Loader2, Trash2, Edit, AlertTriangle, Plus } from 'lucide-react';
 import { useLocale } from '@/components/LocaleProvider';
+import { RELATIONSHIP_TYPE_LABELS } from '@/lib/relationship-labels';
 import { PersonAutocomplete } from '@/components/PersonAutocomplete';
 import { DateInputs, FormGrid, RowLabel } from '@/components/FormLayout';
 import { linkedPersonIds } from '@/lib/candidates';
@@ -40,17 +41,6 @@ interface ModifyOrRemoveRelationshipFormProps {
   onClose: () => void;
 }
 
-const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
-  [RelType.PARENT_CHILD]: '父母子女',
-  [RelType.SIBLING]: '兄弟姐妹',
-  [RelType.HALF_SIBLING]: '同父异母/同母异父',
-  [RelType.SPOUSE]: '配偶',
-  [RelType.CONCUBINE]: '妾',
-  [RelType.BETROTHED]: '订婚',
-  [RelType.ADOPTIVE_PARENT]: '养父母',
-  [RelType.FOSTER_PARENT]: '寄养父母',
-  [RelType.SWORN_SIBLING]: '结拜兄弟姐妹',
-};
 
 // The other kinds of relationship, in the order the details panel lists them
 const OTHER_ORDER: RelationshipType[] = [
@@ -58,12 +48,13 @@ const OTHER_ORDER: RelationshipType[] = [
   RelType.FOSTER_PARENT,
   RelType.CONCUBINE,
   RelType.BETROTHED,
+  RelType.PARTNER,
   RelType.SWORN_SIBLING,
 ];
 
 // Types a relationship can be changed to: the same kind, so its two persons and direction stay valid
 const TYPE_FAMILIES: RelationshipType[][] = [
-  [RelType.SPOUSE, RelType.CONCUBINE, RelType.BETROTHED],
+  [RelType.SPOUSE, RelType.CONCUBINE, RelType.BETROTHED, RelType.PARTNER],
   [RelType.PARENT_CHILD, RelType.ADOPTIVE_PARENT, RelType.FOSTER_PARENT],
   [RelType.SIBLING, RelType.HALF_SIBLING, RelType.SWORN_SIBLING],
 ];
@@ -119,7 +110,7 @@ export function ChangeRelationshipForm({
       const otherName = otherPerson?.name || t('unknown');
 
       // For PARENT_CHILD, determine if the selected person is parent or child
-      let relationshipDescription = RELATIONSHIP_LABELS[rel.type];
+      let relationshipDescription = t(RELATIONSHIP_TYPE_LABELS[rel.type]);
       if (rel.type === RelType.PARENT_CHILD) {
         if (isPersonA) {
           relationshipDescription = t('isParentOf').replace('{name}', otherName);
@@ -129,7 +120,7 @@ export function ChangeRelationshipForm({
       } else if (rel.type === RelType.SPOUSE) {
         relationshipDescription = t('spouseWith').replace('{name}', otherName);
       } else {
-        relationshipDescription = t('relationshipWith').replace('{name}', otherName).replace('{type}', RELATIONSHIP_LABELS[rel.type]);
+        relationshipDescription = t('relationshipWith').replace('{name}', otherName).replace('{type}', t(RELATIONSHIP_TYPE_LABELS[rel.type]));
       }
 
       return {
@@ -339,7 +330,7 @@ export function ChangeRelationshipForm({
                         <SelectContent>
                           {(TYPE_FAMILIES.find((family) => family.includes(rel.type)) ?? [rel.type]).map((type) => (
                             <SelectItem key={type} value={type}>
-                              {RELATIONSHIP_LABELS[type]}
+                              {t(RELATIONSHIP_TYPE_LABELS[type])}
                             </SelectItem>
                           ))}
                         </SelectContent>

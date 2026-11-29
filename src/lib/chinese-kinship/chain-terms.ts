@@ -26,6 +26,7 @@ const OWN_TERM_TYPES: RelationshipType[] = [
   RelationshipType.FOSTER_PARENT,
   RelationshipType.SWORN_SIBLING,
   RelationshipType.BETROTHED,
+  RelationshipType.PARTNER,
 ];
 
 /** The longest chain in the table */

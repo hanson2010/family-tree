@@ -25,6 +25,36 @@ export { getChineseKinshipTerm } from './terms';
 export { KINSHIP_TERMS, EXTENDED_KINSHIP_TERMS } from './constants';
 export type { KinshipOptions, KinshipRegion, KinshipStyle } from './chain-terms';
 
+const COUPLE_TYPES: RelationshipType[] = [
+  RelationshipType.SPOUSE,
+  RelationshipType.CONCUBINE,
+  RelationshipType.BETROTHED,
+];
+
+/**
+ * Couples whose relatives the terms do not cover: partners, and spouses (or betrothed) of the
+ * same gender. They name each other (伴侣, 配偶, 未婚配偶) and nobody through them.
+ */
+function isUncoveredCouple(r: Relationship, personMap: Map<string, Person>): boolean {
+  if (r.type === RelationshipType.PARTNER) return true;
+  if (!COUPLE_TYPES.includes(r.type)) return false;
+  const a = personMap.get(r.personAId)?.gender;
+  const b = personMap.get(r.personBId)?.gender;
+  return a === b && (a === GenderEnum.MALE || a === GenderEnum.FEMALE);
+}
+
+// The relationships without those couples, per relationships and persons array, so that the
+// caches keyed by the array (chain-terms.ts) keep working
+const coveredCache = new WeakMap<Relationship[], { persons: Person[]; covered: Relationship[] }>();
+function coveredRelationships(relationships: Relationship[], persons: Person[], personMap: Map<string, Person>): Relationship[] {
+  const cached = coveredCache.get(relationships);
+  if (cached && cached.persons === persons) return cached.covered;
+  const uncovered = relationships.filter((r) => isUncoveredCouple(r, personMap));
+  const covered = uncovered.length === 0 ? relationships : relationships.filter((r) => !uncovered.includes(r));
+  coveredCache.set(relationships, { persons, covered });
+  return covered;
+}
+
 /**
  * Calculate detailed relationship context for accurate kinship terms
  * This analyzes the family graph to determine paternal/maternal side
@@ -56,6 +86,19 @@ export function calculateDetailedRelationship(
       context: { generationDiff: 0 },
     };
   }
+
+  // Partners and spouses of the same gender: a term for each other, none through them
+  const couple = relationships.find(
+    (r) =>
+      ((r.personAId === fromPersonId && r.personBId === toPersonId) ||
+        (r.personAId === toPersonId && r.personBId === fromPersonId)) &&
+      isUncoveredCouple(r, personMap)
+  );
+  if (couple) {
+    const term = couple.type === RelationshipType.PARTNER ? '伴侣' : couple.type === RelationshipType.BETROTHED ? '未婚配偶' : '配偶';
+    return { term, path: null, context: { generationDiff: 0 } };
+  }
+  relationships = coveredRelationships(relationships, persons, personMap);
 
   // Wives, concubines and the husband's children by another of them
   const household = householdTerm(fromPersonId, toPersonId, relationships, personMap);

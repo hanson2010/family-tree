@@ -12,6 +12,8 @@ export enum RelationshipType {
   SPOUSE = '配偶',
   CONCUBINE = '妾',
   BETROTHED = '订婚',
+  /** A lasting couple outside marriage, by choice or where their marriage is not allowed */
+  PARTNER = '伴侣',
   ADOPTIVE_PARENT = '养父母',
   FOSTER_PARENT = '寄养父母',
   SWORN_SIBLING = '结拜兄弟姐妹'
@@ -57,6 +59,8 @@ export interface Person {
   /** ISO 8601 */
   createdAt: string;
   updatedAt: string;
+  /** The store version that last changed it (see store.ts) */
+  rev?: number;
 
   // Computed field (relative to selected person)
   relativeGeneration?: number;
@@ -82,6 +86,8 @@ export interface Relationship {
   /** ISO 8601 */
   createdAt: string;
   updatedAt: string;
+  /** The store version that last changed it (see store.ts) */
+  rev?: number;
 }
 
 export interface User {

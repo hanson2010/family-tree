@@ -34,6 +34,7 @@ const TYPE_LABELS: Record<RelationshipType, TranslationKey> = {
   [RelationshipType.SPOUSE]: 'spouse',
   [RelationshipType.CONCUBINE]: 'concubine',
   [RelationshipType.BETROTHED]: 'betrothed',
+  [RelationshipType.PARTNER]: 'partner',
   [RelationshipType.ADOPTIVE_PARENT]: 'adoptiveParent',
   [RelationshipType.FOSTER_PARENT]: 'fosterParent',
   [RelationshipType.SWORN_SIBLING]: 'swornSibling',

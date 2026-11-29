@@ -25,6 +25,7 @@ import { PersonAutocomplete } from '@/components/PersonAutocomplete';
 import { DateInputs, FormGrid, RowLabel, RowNote } from '@/components/FormLayout';
 import { useLocale } from '@/components/LocaleProvider';
 import { relationshipHints } from '@/lib/candidates';
+import { RELATIONSHIP_TYPE_DESCRIPTIONS, RELATIONSHIP_TYPE_LABELS } from '@/lib/relationship-labels';
 
 interface RelationshipFormProps {
   isOpen: boolean;
@@ -39,39 +40,12 @@ interface RelationshipFormProps {
   onClose: () => void;
 }
 
-// In the order of the type list
-const RELATIONSHIP_LABELS: Record<RelationshipType, string> = {
-  [RelType.PARENT_CHILD]: '父母子女',
-  [RelType.SPOUSE]: '配偶',
-  [RelType.CONCUBINE]: '妾',
-  [RelType.BETROTHED]: '订婚',
-  [RelType.ADOPTIVE_PARENT]: '养父母',
-  [RelType.FOSTER_PARENT]: '寄养父母',
-  [RelType.SIBLING]: '兄弟姐妹',
-  [RelType.HALF_SIBLING]: '同父异母/同母异父',
-  [RelType.SWORN_SIBLING]: '结拜兄弟姐妹',
-};
-
-const RELATIONSHIP_DESCRIPTIONS: Record<RelationshipType, string> = {
-  [RelType.PARENT_CHILD]: '甲是乙的父母',
-  [RelType.SIBLING]: '甲和乙是兄弟姐妹',
-  [RelType.HALF_SIBLING]: '甲和乙同父异母或同母异父',
-  [RelType.SPOUSE]: '甲和乙是配偶',
-  [RelType.CONCUBINE]: '甲是乙的妾',
-  [RelType.BETROTHED]: '甲和乙已订婚',
-  [RelType.ADOPTIVE_PARENT]: '甲是乙的养父母',
-  [RelType.FOSTER_PARENT]: '甲是乙的寄养父母',
-  [RelType.SWORN_SIBLING]: '甲和乙是结拜兄弟姐妹',
-};
-
 // Siblings are also known through shared parents; a sibling relationship is for parents not in the tree
 const SIBLING_TYPES = [RelType.SIBLING, RelType.HALF_SIBLING];
 const DATE_FIELDS = {
   start: { year: 'startYear', month: 'startMonth', day: 'startDay' },
   end: { year: 'endYear', month: 'endMonth', day: 'endDay' },
 } as const;
-
-const SIBLING_HINT = '有共同父母的人已自动视为兄弟姐妹；父母不在家谱中时才需添加此关系。';
 
 export function AddRelationshipForm({
   isOpen,
@@ -176,8 +150,8 @@ export function AddRelationshipForm({
     if (!formData.personAId || !formData.personBId) {
       toast({
         variant: 'destructive',
-        title: '验证错误',
-        description: '必须选择两个人',
+        title: t('validationError'),
+        description: t('chooseTwoPersons'),
       });
       return;
     }
@@ -185,8 +159,8 @@ export function AddRelationshipForm({
     if (formData.personAId === formData.personBId) {
       toast({
         variant: 'destructive',
-        title: '验证错误',
-        description: '不能为同一个人创建关系',
+        title: t('validationError'),
+        description: t('twoDifferentPersons'),
       });
       return;
     }
@@ -196,8 +170,8 @@ export function AddRelationshipForm({
     try {
       await onSubmit(formData);
       toast({
-        title: mode === 'create' ? '关系已创建' : '关系已更新',
-        description: '关系已保存。',
+        title: mode === 'create' ? t('relationshipCreated') : t('relationshipUpdated'),
+        description: t('relationshipSaved'),
       });
       // Reset form after successful submission in create mode
       if (mode === 'create') {
@@ -217,8 +191,8 @@ export function AddRelationshipForm({
     } catch (error) {
       toast({
         variant: 'destructive',
-        title: '错误',
-        description: error instanceof Error ? error.message : '保存关系失败',
+        title: t('error'),
+        description: error instanceof Error ? error.message : t('failedToSaveRelationship'),
       });
     } finally {
       setIsSubmitting(false);
@@ -230,7 +204,7 @@ export function AddRelationshipForm({
       <DialogContent size="form">
         <DialogHeader>
           <DialogTitle>
-            {mode === 'create' ? '添加新关系' : '编辑关系'}
+            {mode === 'create' ? t('addRelationship') : t('editRelationship')}
           </DialogTitle>
         </DialogHeader>
 
@@ -244,25 +218,25 @@ export function AddRelationshipForm({
               linkedIds={linkedIds}
               hint={hints.a}
               excludeIds={formData.personBId ? [formData.personBId] : []}
-              placeholder="输入姓名搜索..."
-              label="甲"
+              placeholder={t('searchNamePlaceholder')}
+              label={t('relPersonA')}
             />
 
-            <RowLabel htmlFor="relationship-type">关系类型</RowLabel>
+            <RowLabel htmlFor="relationship-type">{t('relationshipType')}</RowLabel>
             <Select
               value={formData.type}
               onValueChange={(value) => handleInputChange('type', value as RelationshipType)}
             >
               <SelectTrigger id="relationship-type">
-                <SelectValue placeholder="选择关系类型" />
+                <SelectValue placeholder={t('selectRelationshipType')} />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(RELATIONSHIP_LABELS).map(([value, label]) => (
+                {(Object.keys(RELATIONSHIP_TYPE_LABELS) as RelationshipType[]).map((value) => (
                   <SelectItem key={value} value={value}>
                     <div>
-                      <div>{label}</div>
+                      <div>{t(RELATIONSHIP_TYPE_LABELS[value])}</div>
                       <div className="text-xs text-muted-foreground">
-                        {RELATIONSHIP_DESCRIPTIONS[value as RelationshipType]}
+                        {t(RELATIONSHIP_TYPE_DESCRIPTIONS[value])}
                       </div>
                     </div>
                   </SelectItem>
@@ -271,8 +245,8 @@ export function AddRelationshipForm({
             </Select>
             {formData.type && (
               <RowNote>
-                <p>{RELATIONSHIP_DESCRIPTIONS[formData.type]}</p>
-                {SIBLING_TYPES.includes(formData.type) && <p>{SIBLING_HINT}</p>}
+                <p>{t(RELATIONSHIP_TYPE_DESCRIPTIONS[formData.type])}</p>
+                {SIBLING_TYPES.includes(formData.type) && <p>{t('relSiblingHint')}</p>}
               </RowNote>
             )}
 
@@ -284,8 +258,8 @@ export function AddRelationshipForm({
               linkedIds={linkedIds}
               hint={hints.b}
               excludeIds={formData.personAId ? [formData.personAId] : []}
-              placeholder="输入姓名搜索..."
-              label="乙"
+              placeholder={t('searchNamePlaceholder')}
+              label={t('relPersonB')}
             />
 
             <RowLabel htmlFor="relationship-start">{t('startDate')}</RowLabel>
@@ -305,16 +279,16 @@ export function AddRelationshipForm({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              取消
+              {t('cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  保存中...
+                  {t('saving')}
                 </>
               ) : (
-                '保存'
+                t('save')
               )}
             </Button>
           </DialogFooter>

@@ -65,7 +65,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, user, account }) {
       // On sign-in, the account ID found above; later, the account it has moved to, if merged
       if (account && user?.id) token.sub = user.id;
-      else if (token.sub) token.sub = await resolveAccountId(token.sub);
+      else if (token.sub) {
+        // An error here would end the session (Auth.js deletes the cookie), so a failed lookup
+        // keeps the account ID; a later request follows the merge
+        try {
+          token.sub = await resolveAccountId(token.sub);
+        } catch (error) {
+          console.error('Error resolving a merged account for the session:', error);
+        }
+      }
       return token;
     },
   },

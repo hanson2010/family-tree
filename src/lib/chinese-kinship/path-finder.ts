@@ -85,6 +85,12 @@ function buildDirectRelationshipPath(
         generations: 0,
         relationshipType: KinshipRelationshipType.BETROTHED,
       };
+    case RelationshipType.PARTNER:
+      return {
+        type: 'DIRECT',
+        generations: 0,
+        relationshipType: KinshipRelationshipType.PARTNER,
+      };
     case RelationshipType.ADOPTIVE_PARENT:
       return {
         type: 'DIRECT',

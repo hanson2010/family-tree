@@ -86,6 +86,68 @@ export async function listVisiblePersons(userId?: string): Promise<Person[]> {
   return (await readStore()).persons.all().filter((p) => isVisible(p, userId)).map(toPerson);
 }
 
+/**
+ * The store's version for this user, and the persons and relationships they can see, listed only
+ * when asked for (an unchanged tree needs only the version); one store read for both
+ */
+export async function readVisibleTree(userId?: string): Promise<{
+  version: number;
+  list: () => { persons: Person[]; relationships: Relationship[] };
+  changesSince: (version: number) => TreeChanges | null;
+}> {
+  const store = await readStore();
+  return {
+    version: store.version,
+    list: () => {
+      const visible = store.persons.all().filter((p) => isVisible(p, userId));
+      const ids = new Set(visible.map((p) => p.id));
+      return {
+        persons: visible.map(toPerson),
+        relationships: store.relationships.all().filter((r) => ids.has(r.personAId) && ids.has(r.personBId)),
+      };
+    },
+    changesSince: (version) => treeChanges(store, version, userId),
+  };
+}
+
+/** What this user sees changed after a version: persons and relationships to add or replace, and ids to remove */
+export interface TreeChanges {
+  persons: Person[];
+  relationships: Relationship[];
+  removedPersons: string[];
+  removedRelationships: string[];
+}
+
+/**
+ * The changes after `version`, or null when they cannot be told (before the store lists
+ * removals, or a version it never had). A person who changed takes their relationships along,
+ * as hiding or showing a person hides or shows their relationships.
+ */
+export function treeChanges(store: Store, version: number, userId?: string): TreeChanges | null {
+  if (version < store.removals.since || version > store.version) return null;
+  const after = (item: { rev?: number }) => (item.rev ?? 0) > version;
+  const seen = (id: string) => {
+    const person = store.persons.get(id);
+    return !!person && isVisible(person, userId);
+  };
+  const changes: TreeChanges = { persons: [], relationships: [], removedPersons: [], removedRelationships: [] };
+  const touched = new Set<string>();
+  for (const person of store.persons.all()) {
+    if (!after(person)) continue;
+    touched.add(person.id);
+    if (isVisible(person, userId)) changes.persons.push(toPerson(person));
+    else changes.removedPersons.push(person.id);
+  }
+  for (const relationship of store.relationships.all()) {
+    if (!after(relationship) && !touched.has(relationship.personAId) && !touched.has(relationship.personBId)) continue;
+    if (seen(relationship.personAId) && seen(relationship.personBId)) changes.relationships.push(relationship);
+    else changes.removedRelationships.push(relationship.id);
+  }
+  for (const [id, rev] of Object.entries(store.removals.persons)) if (rev > version) changes.removedPersons.push(id);
+  for (const [id, rev] of Object.entries(store.removals.relationships)) if (rev > version) changes.removedRelationships.push(id);
+  return changes;
+}
+
 export async function getVisiblePerson(id: string, userId?: string): Promise<Person> {
   return toPerson(visiblePerson(await readStore(), id, userId));
 }

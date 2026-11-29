@@ -121,3 +121,44 @@ describe('a wife and concubines', () => {
     expect(outward(['秋桐', '王熙凤', '尤二姐'], early)).toBe(true);
   });
 });
+
+describe('a woman married more than once, to a man with several wives', () => {
+  // 徐章垿 married 张嘉玢 (1915), then 陆小曼 (1926); 张嘉玢 later married 苏季之, 陆小曼 before
+  // married 王赓. 徐章垿's parents and an unrelated couple share the rows.
+  const base = { isPrivate: false, createdBy: 'u', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+  const p = (id: string, gender: G, birthYear: number | undefined, relativeGeneration: number): Person => ({ id, name: id, gender, birthYear, relativeGeneration, ...base });
+  const r = (a: string, b: string, type: T, startYear?: number): Relationship => ({ id: `${a}-${b}`, personAId: a, personBId: b, type, startYear, ...base });
+  const people = [
+    p('徐申如', G.MALE, 1872, -1),
+    p('钱慕英', G.FEMALE, 1874, -1),
+    p('张祖泽', G.MALE, 1870, -1),
+    p('徐章垿', G.MALE, 1897, 0),
+    p('张嘉玢', G.FEMALE, 1900, 0),
+    p('陆小曼', G.FEMALE, 1903, 0),
+    p('王赓', G.MALE, undefined, 0),
+    p('苏季之', G.MALE, undefined, 0),
+    p('甲', G.MALE, 1890, 0),
+    p('乙', G.FEMALE, 1892, 0),
+  ];
+  const links = [
+    r('钱慕英', '徐申如', T.SPOUSE),
+    r('徐申如', '徐章垿', T.PARENT_CHILD),
+    r('钱慕英', '徐章垿', T.PARENT_CHILD),
+    r('张祖泽', '张嘉玢', T.PARENT_CHILD),
+    r('张嘉玢', '徐章垿', T.SPOUSE, 1915),
+    r('陆小曼', '徐章垿', T.SPOUSE, 1926),
+    r('陆小曼', '王赓', T.SPOUSE, 1922),
+    r('张嘉玢', '苏季之', T.SPOUSE, 1953),
+    r('乙', '甲', T.SPOUSE),
+  ];
+
+  it('puts the husband between his wives and each wife\'s other husband on her outer side', () => {
+    const { positions } = layoutFamilyTree(people, links);
+    const row = people
+      .filter((q) => q.relativeGeneration === 0)
+      .map((q) => q.id)
+      .sort((a, b) => positions.get(a)!.x - positions.get(b)!.x);
+    const start = row.indexOf('苏季之');
+    expect(row.slice(start, start + 5)).toEqual(['苏季之', '张嘉玢', '徐章垿', '陆小曼', '王赓']);
+  });
+});

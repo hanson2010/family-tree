@@ -25,6 +25,9 @@ export class BucketTable<T extends Item> {
   private bucketBytes = new Map<string, number>();
   /** Buckets changed since the table was loaded or cloned */
   readonly dirty = new Set<string>();
+  /** Items added or replaced, and items removed, since the table was loaded or cloned */
+  readonly changed = new Set<string>();
+  readonly removed = new Set<string>();
 
   constructor(private readonly newBucketId: () => string) {}
 
@@ -35,7 +38,7 @@ export class BucketTable<T extends Item> {
       table.bucketBytes.set(bucket.id, 2);
       for (const item of JSON.parse(bucket.data) as T[]) table.add(item, bucket.id);
     }
-    table.dirty.clear();
+    table.clearChanges();
     return table;
   }
 
@@ -63,6 +66,8 @@ export class BucketTable<T extends Item> {
 
   /** Add or replace an item; items are replaced whole, never changed in place */
   put(item: T): void {
+    this.removed.delete(item.id);
+    this.changed.add(item.id);
     const size = sizeOf(item);
     if (size + 2 > MAX_BYTES) throw new Error(`An item is too large to store (${size} bytes).`);
     const current = this.bucketOf.get(item.id);
@@ -75,12 +80,26 @@ export class BucketTable<T extends Item> {
         this.dirty.add(current);
         return;
       }
-      this.remove(item.id);
+      this.drop(item.id);
     }
     this.add(item, this.bucketWithRoom(size));
   }
 
   remove(id: string): void {
+    if (!this.items.has(id)) return;
+    this.changed.delete(id);
+    this.removed.add(id);
+    this.drop(id);
+  }
+
+  /** Forget the changes, once they are stored */
+  clearChanges(): void {
+    this.dirty.clear();
+    this.changed.clear();
+    this.removed.clear();
+  }
+
+  private drop(id: string): void {
     const bucket = this.bucketOf.get(id);
     if (bucket === undefined) return;
     this.bucketBytes.set(bucket, this.bucketBytes.get(bucket)! - this.sizes.get(id)!);

@@ -8,7 +8,8 @@ import { orderUnions } from '@/lib/marriage-order';
  * - A couple sits together, the husband on the left and his partners to his right
  *   (wives, concubines and betrothed alike, by the union's start date, an undated one by the
  *   partner's birth; see orderUnions). The couple is mirrored when that makes fewer
- *   parent-child lines cross.
+ *   parent-child lines cross. A man with two wives stands between them when a wife has another
+ *   husband, who then stands on her outer side.
  * - Siblings run from oldest to youngest.
  * - A sibling group sits under the couple it descends from, and groups follow the
  *   order of their parents in the row above.
@@ -20,6 +21,7 @@ export const PARTNER_TYPES: RelationshipType[] = [
   RelationshipType.SPOUSE,
   RelationshipType.CONCUBINE,
   RelationshipType.BETROTHED,
+  RelationshipType.PARTNER,
 ];
 
 export const PARENTAL_TYPES: RelationshipType[] = [
@@ -55,13 +57,20 @@ export interface TreeLayout {
 type LayoutPerson = Pick<Person, 'id' | 'name' | 'gender' | 'birthYear' | 'birthMonth' | 'birthDay' | 'relativeGeneration'>;
 
 interface Unit {
-  /** Persons left to right: husband first, then his partners */
+  /** Persons left to right: husband first, then his partners (or a husband between two wives) */
   members: string[];
+  /** The husband, when he stands between his two wives; such a unit is never mirrored */
+  middle?: string;
   /** Unit holding the parents this unit descends from, in the row above */
   parentUnit: Unit | null;
   /** Units joined by sibling relationships share a group even without visible parents */
   group: number;
   x: number;
+}
+
+/** A unit's members with the husband first */
+function husbandFirst(unit: Unit): string[] {
+  return unit.middle ? [unit.middle, ...unit.members.filter((id) => id !== unit.middle)] : unit.members;
 }
 
 /** Oldest first; persons without a birth year go last, then by name */
@@ -149,12 +158,38 @@ export function layoutFamilyTree(
       const partners = orderUnions(
         (partnersOf.get(lead.id) ?? [])
           .map((r) => ({ r, other: byId.get(r.personAId === lead.id ? r.personBId : r.personAId)! }))
-          .filter(({ other }) => !unitOf.has(other.id) && other.gender !== Gender.MALE),
+          // A man takes his women partners, and his husband or partner who is a man
+          .filter(
+            ({ r, other }) =>
+              !unitOf.has(other.id) &&
+              (other.gender !== Gender.MALE ||
+                (lead.gender === Gender.MALE && (r.type === RelationshipType.SPOUSE || r.type === RelationshipType.PARTNER)))
+          ),
         ({ r }) => r,
         ({ other }) => other,
         (a, b) => rank(a.r) - rank(b.r) || compareByBirth(a.other, b.other)
       ).map(({ other }) => other.id);
-      const unit: Unit = { members: [lead.id, ...new Set(partners)], parentUnit: null, group: -1, x: 0 };
+      const wives = [...new Set(partners)];
+      // A man with two wives, one of whom has another husband with no other partner, stands
+      // between them, so that her other husband can stand on her outer side
+      const remarried = (wife: string) =>
+        (partnersOf.get(wife) ?? []).some((r) => {
+          const other = r.personAId === wife ? r.personBId : r.personAId;
+          return (
+            other !== lead.id &&
+            byId.get(other)?.gender === Gender.MALE &&
+            !unitOf.has(other) &&
+            (partnersOf.get(other) ?? []).every((s) => s.personAId === wife || s.personBId === wife)
+          );
+        });
+      const between =
+        lead.gender === Gender.MALE &&
+        wives.length === 2 &&
+        wives.every((id) => byId.get(id)?.gender === Gender.FEMALE) &&
+        wives.some(remarried);
+      const unit: Unit = between
+        ? { members: [wives[0], lead.id, wives[1]], middle: lead.id, parentUnit: null, group: -1, x: 0 }
+        : { members: [lead.id, ...wives], parentUnit: null, group: -1, x: 0 };
       unit.members.forEach((id) => unitOf.set(id, unit));
       units.push(unit);
     };
@@ -192,7 +227,7 @@ export function layoutFamilyTree(
   unitRows.forEach((units, rowIndex) => {
     const above = generations[rowIndex] - 1;
     units.forEach((unit) => {
-      for (const id of unit.members) {
+      for (const id of husbandFirst(unit)) {
         const parents = (parentsOf.get(id) ?? []).filter((p) => gen(p) === above);
         const father = parents.find((p) => byId.get(p)?.gender === Gender.MALE) ?? parents[0];
         if (father) {
@@ -245,7 +280,7 @@ export function layoutFamilyTree(
   });
 
   // Order each row, top down
-  const leadOf = (unit: Unit) => byId.get(unit.members[0])!;
+  const leadOf = (unit: Unit) => byId.get(husbandFirst(unit)[0])!;
   const ordered: Unit[][] = [];
   unitRows.forEach((units, rowIndex) => {
     const groups = new Map<number, Unit[]>();
@@ -253,7 +288,7 @@ export function layoutFamilyTree(
     const groupList = Array.from(groups.values()).map((members) => {
       // The member descending from the parents decides the order among siblings
       const blood = (u: Unit) =>
-        byId.get(u.members.find((id) => (parentsOf.get(id) ?? []).length > 0) ?? u.members[0])!;
+        byId.get(husbandFirst(u).find((id) => (parentsOf.get(id) ?? []).length > 0) ?? husbandFirst(u)[0])!;
       // Children of the same couple stay together, under where their parents stand in the parent
       // unit: a man's children by each wife in the order of the wives (those with only him
       // recorded first, under him), a twice-married woman's children by each husband on that
@@ -289,7 +324,31 @@ export function layoutFamilyTree(
       }
       return null;
     };
+    // A unit on its own, without parents here, that is a partner of someone in another unit (a
+    // woman's other husband, when her husband has other wives): beside that person's unit, on
+    // the side where they sit
+    const partnerAnchor = (group: Unit[]): { at: Unit[]; index: number } | null => {
+      if (group.length !== 1 || group[0].parentUnit) return null;
+      for (const id of group[0].members) {
+        for (const r of partnersOf.get(id) ?? []) {
+          const partner = r.personAId === id ? r.personBId : r.personAId;
+          const unit = unitOf.get(partner);
+          const at = unit && placed.find((g) => g.includes(unit));
+          if (!unit || !at || unit === group[0]) continue;
+          const after = unit.members.indexOf(partner) === unit.members.length - 1 && unit.members.length > 1;
+          return { at, index: at.indexOf(unit) + (after ? 1 : 0) };
+        }
+      }
+      return null;
+    };
     while (pending.length > 0) {
+      const beside = pending.find((g) => partnerAnchor(g));
+      if (beside) {
+        const { at, index } = partnerAnchor(beside)!;
+        at.splice(index, 0, beside[0]);
+        pending = pending.filter((g) => g !== beside);
+        continue;
+      }
       const resolvable = pending.find((g) => anchor(g));
       if (resolvable) {
         const { at, before } = anchor(resolvable)!;
@@ -341,7 +400,7 @@ export function layoutFamilyTree(
     improved = false;
     ordered.forEach((row, r) => {
       row.forEach((unit) => {
-        if (unit.members.length < 2) return;
+        if (unit.members.length < 2 || unit.middle) return;
         const before = crossingsBelow(r - 1) + crossingsBelow(r);
         unit.members.reverse();
         if (crossingsBelow(r - 1) + crossingsBelow(r) < before) improved = true;

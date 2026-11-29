@@ -90,6 +90,7 @@ export class GenerationCalculator {
       case RelType.SPOUSE:
       case RelType.CONCUBINE:
       case RelType.BETROTHED:
+      case RelType.PARTNER:
         // Spouses are in the same generation
         return currentGeneration;
 

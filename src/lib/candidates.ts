@@ -70,6 +70,9 @@ export function relationshipHints(type: RelationshipType, a: Chosen, b: Chosen):
         a: { gender: opposite(b?.gender), birthYears: around(b?.birthYear, SPOUSE_GAP) },
         b: { gender: opposite(a?.gender), birthYears: around(a?.birthYear, SPOUSE_GAP) },
       };
+    case RelationshipType.PARTNER:
+      // Partners may be of either gender
+      return { a: { birthYears: around(b?.birthYear, SPOUSE_GAP) }, b: { birthYears: around(a?.birthYear, SPOUSE_GAP) } };
     case RelationshipType.CONCUBINE:
       // A is the concubine, B the husband
       return {

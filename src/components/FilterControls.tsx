@@ -29,7 +29,7 @@ interface FilterControlsProps {
   onReset: () => void;
 }
 
-const MAX_GENERATIONS = 3;
+export const MAX_GENERATIONS = 3;
 
 function Stepper({
   label,

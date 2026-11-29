@@ -13,10 +13,11 @@ The app runs at https://family-tree.pythoner.work. Anyone can browse its public 
 - Sign in with Google or GitHub; link both to one account on the account page (click your name at the top right), or sign in with one whose verified email matches. Linking a sign-in method of another account offers to merge that account into yours. You can change only the persons and relationships you created; private persons are visible only to you.
 - The tree shows the selected person and their relatives 0–3 generations up and down (default 3), one row per generation.
 - Relatives within 四代 (up to great-grandparents and great-grandchildren, and relatives sharing an ancestor no further back) show their Chinese kinship term, from [relationship.js](https://github.com/mumuy/relationship) plus the app's terms for wives and concubines (主母, 庶母 …) and step-parents (继母). A wife calls her husband's wider family as he does. Where birth dates do not tell elder from younger, both terms show (伯父/叔父); a parent's siblings are numbered by birth (大姨母, 二姨母, 小姨母). The gear button at the top right chooses formal (父亲, 祖父; the default) or casual terms (爸爸, 爷爷), and southern (外公) or northern (姥爷).
-- Relationship types: parent–child, sibling, half sibling, spouse, concubine, betrothed, adoptive parent, foster parent, sworn sibling; dates may include month and day.
-- A man's wives, concubines and betrothed stand beside him by start date, with solid, dashed and dotted lines; marriages are numbered when at least two have a start date.
+- Relationship types: parent–child, sibling, half sibling, spouse, concubine, betrothed, partner (a lasting couple outside marriage, of either gender), adoptive parent, foster parent, sworn sibling; dates may include month and day. Spouses may be of the same gender. Partners call each other 伴侣, same-gender spouses 配偶; neither has kinship terms for the other's relatives.
+- A man's wives, concubines, betrothed and partners stand beside him by start date, with solid, dashed, dotted and dash-dot lines; marriages are numbered when at least two have a start date. Adoptive parents' lines are long dashes, foster parents' dotted.
 - Avatars from photos (JPEG, PNG, GIF or WebP, up to 10MB), cropped to the middle square; for a group photo, Gemini finds the faces, and unused faces can be saved for later.
 - Import from text or scans (up to 6 images or PDFs, 20MB in total): Gemini extracts persons and relationships for you to review.
+- Export the selected person's family (everyone connected to them, whatever the generation range and filters) as GEDCOM 5.5.1 for genealogy programs, or as JSON with every field.
 - A person can also have a 字, a 号 and other names (香菱 for 甄英莲), which search uses, a description and a web link (Wikipedia and 百度百科 show their icon).
 - Duplicate public persons are refused: the same name, or one matching another's 字, 号 or other names, with birth dates that do not differ (王氏-style names need the same birth year).
 - AI agents can read and change the tree through MCP (see below).
@@ -113,9 +114,10 @@ On each push to `main`, Cloud Build builds the app and deploys it to Cloud Run i
 
 - Signed in, the sidebar offers **Add Person**, **Add Relationship**, **Add a Family**, **Import from text or scans** and **Avatars from a group photo**. **Add a Family** creates two parents, up to three children and their relationships at once; persons picked from the tree, or typed names matching exactly one person, are not created again.
 - Each person has an address, `/person/<id>`: refresh, bookmark or share it, and Back returns to the person before. Link previews show a public person's name, years and avatar, and nothing about a private one.
-- Click a person to select them; double-click one you created to edit them. The right panel shows their details and relatives, and lets you add or change their relationships, merge another of your persons into them, or delete them.
+- Click a person to select them; double-click one you created to edit them. The right panel shows their details and relatives, and lets you add or change their relationships, export their family, merge another of your persons into them, or delete them.
 - Search (Enter or **Search**) finds persons by name, 字, 号 (also after the surname: 蒋介石 for 蒋中正) or other names; several names separated by 、 or commas keep only families where all are found. Matches show as a forest, related ones joined through faded persons, at most 100; a single match opens their family tree, and **查看家谱** opens a chosen match's. Back returns to the results.
 - The gender and "living in year" filters also narrow search results; persons needed to keep the tree connected are shown faded.
+- Short fading lines mark parents, children and partners not drawn, beyond the generation range or hidden by the filters; point at one to see who, and click one at the edge of the range to show one more generation.
 - The reload button beside **Random person** loads the latest data, keeping the selected person.
 - Point at a person to highlight their lines; drag to pan, scroll or +/− to zoom, the third button to see everything.
 - On wide screens, the tabs on the canvas edges, the header's panel button and the `[` and `]` keys fold the side panels to a strip; the right panel starts folded below 1280px, and the bar at the bottom then shows the selected person. Below 1024px the panels open as drawers: the header button opens the sidebar and the bottom bar the details.
@@ -142,18 +144,6 @@ Tools:
 A face photo (JPEG, PNG, GIF or WebP, up to 10MB) is cropped like an upload in the person form and becomes a person's avatar or a saved face:
 - From the web: `set_person_avatar` (a person's avatar) and `add_saved_face` (a saved face) take an `https://` address; the server fetches only public addresses.
 - From a local file: `create_photo_upload_link` returns a `curl` command with a one-time upload link (one upload, valid for 10 minutes, no API token in it); the agent runs it with the file path filled in. With a `personId` the photo becomes that person's avatar; without one, a saved face.
-
-## Open Items
-
-| Item | Status |
-|------|--------|
-| Families (`Family` entity, `/api/families`) | Not built |
-| Export | Not built |
-| Avatars uploaded before face cropping | Stored as the original photos |
-| Relationship-type and branch filters | Not built |
-| Relationship dialogs: layout redesign and remaining hard-coded Chinese texts | Not done |
-| Dark theme | Tokens exist; no toggle |
-| Zustand store (`src/store/index.ts`) | Unused; state lives in the page |
 
 ## License
 

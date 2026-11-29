@@ -14,6 +14,7 @@ import { AddRelationshipForm } from '@/components/AddRelationshipForm';
 import { QuickRelationshipForm } from '@/components/QuickRelationshipForm';
 import { ChangeRelationshipForm } from '@/components/ChangeRelationshipForm';
 import { ImportDialog } from '@/components/ImportDialog';
+import { ExportDialog } from '@/components/ExportDialog';
 import { GroupPhotoDialog } from '@/components/GroupPhotoDialog';
 import { MergePersonDialog } from '@/components/MergePersonDialog';
 import { BrandMark } from '@/components/BrandMark';
@@ -29,8 +30,12 @@ import {
 import { useToast } from '@/components/ui/use-toast';
 import { useLocale } from '@/components/LocaleProvider';
 import { cn } from '@/lib/utils';
-import type { Person, Relationship, GenerationRange, PersonFormData, RelationshipFormData, Gender } from '@/types';
+import type { ApiResponse, Person, Relationship, GenerationRange, PersonFormData, RelationshipFormData, Gender } from '@/types';
+import { isAnonymousTree, readCachedTree, writeCachedTree, type CachedTree } from '@/lib/tree-cache';
+import { applyChanges, personFromWire, relationshipFromWire, type WireChanges, type WireTree } from '@/lib/tree-wire';
 import { GenerationCalculator } from '@/lib/generation-calculator';
+import type { HiddenReason } from '@/lib/hidden-relatives';
+import { MAX_GENERATIONS } from '@/components/FilterControls';
 import { connectedPersonIds, linkedPersonIds } from '@/lib/candidates';
 import { connectFiltered } from '@/lib/tree-filter';
 import { searchForest, searchMatches } from '@/lib/search-forest';
@@ -150,6 +155,7 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
 
   const [isQuickRelationshipFormOpen, setIsQuickRelationshipFormOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isGroupPhotoOpen, setIsGroupPhotoOpen] = useState(false);
   const [mergingPerson, setMergingPerson] = useState<Person | null>(null);
   const [isDeleteRelationshipFormOpen, setIsDeleteRelationshipFormOpen] = useState(false);
@@ -176,22 +182,34 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
   const [filterLivingInYear, setFilterLivingInYear] = useState<number | null>(null);
 
   // Fetch data. The loading screen is only shown for the first load, so the tree stays in place on refresh.
+  // The tree last loaded in this browser is kept with its ETag (tree-cache.ts): the server answers
+  // 304 while it is current, or with only the changes since; its ETag names the user, so either
+  // answer also confirms it is this user's.
+  const cachedRef = useRef<CachedTree | null>(null);
+  const showTree = useCallback((tree: WireTree) => {
+    setPersons(tree.persons.map(personFromWire));
+    setRelationships(tree.relationships.map(relationshipFromWire));
+    setIsLoading(false);
+  }, []);
   const fetchData = useCallback(async () => {
     try {
-      const [personsRes, relationshipsRes] = await Promise.all([
-        fetch('/api/persons'),
-        fetch('/api/relationships'),
-      ]);
-
-      if (personsRes.ok) {
-        const personsData = await personsRes.json();
-        setPersons(personsData.data || []);
+      const cached = cachedRef.current;
+      const response = await fetch('/api/tree', {
+        cache: 'no-store',
+        headers: cached ? { 'If-None-Match': cached.etag } : {},
+      });
+      if (response.status === 304 && cached) {
+        showTree(cached.tree);
+        return;
       }
-
-      if (relationshipsRes.ok) {
-        const relationshipsData = await relationshipsRes.json();
-        setRelationships(relationshipsData.data || []);
-      }
+      if (!response.ok) throw new Error(`Loading the tree failed: ${response.status}`);
+      // The whole tree, or only the changes since the one held (`since`)
+      const data = ((await response.json()) as ApiResponse<WireTree | WireChanges>).data!;
+      const tree = 'since' in data && cached ? applyChanges(cached.tree, data) : (data as WireTree);
+      showTree(tree);
+      const etag = response.headers.get('ETag');
+      cachedRef.current = etag ? { etag, tree } : null;
+      if (etag) void writeCachedTree({ etag, tree });
     } catch (error) {
       console.error('Failed to fetch data:', error);
       toast({
@@ -202,14 +220,32 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
     } finally {
       setIsLoading(false);
     }
-  }, [toast, t]);
+  }, [showTree, toast, t]);
 
   const fetchDataRef = useRef(fetchData);
   fetchDataRef.current = fetchData;
 
+  // First load: a tree loaded signed out is drawn at once (it holds no private persons); then the
+  // server is asked whether it is current
   useEffect(() => {
-    fetchDataRef.current();
-  }, []);
+    void (async () => {
+      const cached = await readCachedTree();
+      cachedRef.current = cached;
+      if (cached && isAnonymousTree(cached)) showTree(cached.tree);
+      await fetchDataRef.current();
+    })();
+  }, [showTree]);
+
+  // Load again when the signed-in account changes without a page load (signed in or out in
+  // another tab, or the session ended), so private persons follow the sign-in state
+  const sessionAccount = status === 'loading' ? undefined : (session?.user?.id ?? null);
+  const loadedForAccount = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (sessionAccount === undefined) return;
+    const previous = loadedForAccount.current;
+    loadedForAccount.current = sessionAccount;
+    if (previous !== undefined && previous !== sessionAccount) fetchDataRef.current();
+  }, [sessionAccount]);
 
   /**
    * Put a person at the center, remember them for the next visit, and show their address. A choice
@@ -328,13 +364,14 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
   }, [isMenuOpen, isDetailsOpen]);
 
   // Calculate relative generations
+  const generations = React.useMemo(
+    () => (selectedPersonId ? new GenerationCalculator(persons, relationships).calculateRelativeGenerations(selectedPersonId) : null),
+    [persons, relationships, selectedPersonId]
+  );
   const visiblePersons = React.useMemo(() => {
-    if (!selectedPersonId) {
+    if (!generations) {
       return persons.map(p => ({ ...p, relativeGeneration: 0 }));
     }
-
-    const calculator = new GenerationCalculator(persons, relationships);
-    const generations = calculator.calculateRelativeGenerations(selectedPersonId);
 
     return persons.map(p => ({
       ...p,
@@ -343,7 +380,7 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
       const gen = generations.get(p.id) ?? 0;
       return gen >= -generationRange.ancestors && gen <= generationRange.descendants;
     });
-  }, [persons, relationships, selectedPersonId, generationRange]);
+  }, [persons, generations, generationRange]);
 
   // Gender and "living in year" filters
   const matchesFilters = useCallback(
@@ -358,6 +395,30 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
     },
     [filterGenders, filterLivingInYear]
   );
+
+  // Why a relative of the drawn tree is not drawn, for the open-ended lines on the canvas
+  const hiddenReason = React.useMemo(() => {
+    const byId = new Map(persons.map((p) => [p.id, p]));
+    return (id: string): HiddenReason | null => {
+      const gen = generations?.get(id);
+      const person = byId.get(id);
+      if (gen === undefined || !person) return null;
+      if (gen < -generationRange.ancestors) return 'above';
+      if (gen > generationRange.descendants) return 'below';
+      return matchesFilters(person) ? null : 'filter';
+    };
+  }, [persons, generations, generationRange, matchesFilters]);
+  const canExtendRange = {
+    above: generationRange.ancestors < MAX_GENERATIONS,
+    below: generationRange.descendants < MAX_GENERATIONS,
+  };
+  const extendRange = useCallback((direction: 'above' | 'below') => {
+    setGenerationRange((range) =>
+      direction === 'above'
+        ? { ...range, ancestors: Math.min(MAX_GENERATIONS, range.ancestors + 1) }
+        : { ...range, descendants: Math.min(MAX_GENERATIONS, range.descendants + 1) }
+    );
+  }, []);
 
   // Search results: matches (narrowed by the filters) as a forest; null without a search or matches
   const forest = React.useMemo(() => {
@@ -497,6 +558,11 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
     if (!requireSignIn()) return;
     setIsMenuOpen(false);
     setIsImportOpen(true);
+  }, [requireSignIn]);
+
+  const handleExport = useCallback(() => {
+    if (!requireSignIn()) return;
+    setIsExportOpen(true);
   }, [requireSignIn]);
 
   const handleGroupPhoto = useCallback(() => {
@@ -681,6 +747,17 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
 
   const linkedIds = React.useMemo(() => linkedPersonIds(visibleRelationships), [visibleRelationships]);
 
+  // The selected person's family for export: everyone connected to them, whatever the generation
+  // range and filters; worked out only while the export dialog is open
+  const exportFamily = React.useMemo(() => {
+    if (!isExportOpen || !selectedPersonId) return { persons: [], relationships: [] };
+    const family = connectedPersonIds(selectedPersonId, visibleRelationships);
+    return {
+      persons: persons.filter((p) => family.has(p.id)),
+      relationships: visibleRelationships.filter((r) => family.has(r.personAId)),
+    };
+  }, [isExportOpen, selectedPersonId, persons, visibleRelationships]);
+
   // Persons the user created in the current family tree: everyone connected to the selected person
   const ownPersonsInTree = React.useMemo(() => {
     if (!selectedPersonId || !userId) return [];
@@ -859,6 +936,9 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
               recenterRequest={recenterRequest}
               onSelectPerson={selectPerson}
               onEditPerson={handleEditPerson}
+              hiddenReason={forest && forest.total > 0 ? undefined : hiddenReason}
+              canExtendRange={canExtendRange}
+              onExtendRange={extendRange}
             />
           )}
 
@@ -913,6 +993,7 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
               onDelete={handleDeletePerson}
               onMerge={(person) => setMergingPerson(person)}
               onChangeRelationships={handleDeleteRelationship}
+              onExport={handleExport}
               onShowFamily={forest && forest.total > 0 && chosenInSearch ? showFamily : undefined}
             />
           </div>
@@ -947,6 +1028,14 @@ export function FamilyTreeApp({ personId: initialPersonId }: { personId?: string
         linkedIds={linkedIds}
         onSaved={fetchData}
         onClose={() => setIsQuickRelationshipFormOpen(false)}
+      />
+
+      <ExportDialog
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        root={selectedPerson ?? null}
+        persons={exportFamily.persons}
+        relationships={exportFamily.relationships}
       />
 
       <ImportDialog

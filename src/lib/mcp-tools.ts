@@ -42,6 +42,7 @@ const TYPES = {
   SPOUSE: RelationshipType.SPOUSE,
   CONCUBINE: RelationshipType.CONCUBINE,
   BETROTHED: RelationshipType.BETROTHED,
+  PARTNER: RelationshipType.PARTNER,
   SIBLING: RelationshipType.SIBLING,
   HALF_SIBLING: RelationshipType.HALF_SIBLING,
   SWORN_SIBLING: RelationshipType.SWORN_SIBLING,
@@ -50,8 +51,9 @@ const TYPE_NAMES = Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [v, 
 
 const TYPE_HELP = `Relationship types (person A, person B):
 PARENT_CHILD, ADOPTIVE_PARENT, FOSTER_PARENT: A is the parent, B the child.
-SPOUSE, CONCUBINE, BETROTHED: a couple; for CONCUBINE the concubine is the woman. The order of a
-married couple is normalized when stored (the woman first), so either order is accepted.
+SPOUSE, CONCUBINE, BETROTHED, PARTNER: a couple; for CONCUBINE the concubine is the woman. The order
+of a married couple is normalized when stored (the woman first), so either order is accepted.
+PARTNER: a lasting couple who are not married, of either gender; either order.
 SIBLING, HALF_SIBLING, SWORN_SIBLING: siblings, either order.`;
 
 const year = z.number().int().min(0).max(2100);

@@ -33,6 +33,7 @@ Relationships (personAKey, personBKey, type)
 - SPOUSE: married partners, including 配, 娶, 元配, 继配, 继室.
 - CONCUBINE: A is the husband, B the concubine (妾, 侧室, 庶室, 副室).
 - BETROTHED: engaged (聘, 未婚).
+- PARTNER: a lasting couple who are not married, of either gender (伴侣, 同居).
 - ADOPTIVE_PARENT: A adopted B, including an heir taken in (嗣子, 继子, 过继, 承嗣).
 - FOSTER_PARENT: A fostered B.
 - SIBLING / HALF_SIBLING / SWORN_SIBLING: only when stated and not already implied by shared parents.`;
@@ -42,6 +43,7 @@ const RELATIONSHIP_KEYS = {
   SPOUSE: RelationshipType.SPOUSE,
   CONCUBINE: RelationshipType.CONCUBINE,
   BETROTHED: RelationshipType.BETROTHED,
+  PARTNER: RelationshipType.PARTNER,
   ADOPTIVE_PARENT: RelationshipType.ADOPTIVE_PARENT,
   FOSTER_PARENT: RelationshipType.FOSTER_PARENT,
   SIBLING: RelationshipType.SIBLING,

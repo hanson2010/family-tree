@@ -10,6 +10,8 @@ import { getChineseRelationshipLabel } from '@/lib/chinese-kinship';
 import { useKinshipSettings } from '@/components/KinshipSettingsProvider';
 import { closeKinIds } from '@/lib/kinship-scope';
 import { DEFAULT_LAYOUT_OPTIONS, PARENTAL_TYPES, PARTNER_TYPES, layoutFamilyTree } from '@/lib/tree-layout';
+import { cn } from '@/lib/utils';
+import { hiddenStubs, type HiddenReason, type HiddenStub, type StubDirection } from '@/lib/hidden-relatives';
 import { marriageOrdinals } from '@/lib/marriage-order';
 import { useLocale } from '@/components/LocaleProvider';
 
@@ -33,6 +35,12 @@ interface FamilyTreeCanvasProps {
   forestFocus?: { x: number; y: number } | null;
   onSelectPerson: (personId: string) => void;
   onEditPerson?: (person: Person) => void;
+  /** Why a person is not drawn: beyond the generation range, or not matching the filters; null otherwise */
+  hiddenReason?: (personId: string) => HiddenReason | null;
+  /** Whether the generation range can grow by one upward (above) or downward (below) */
+  canExtendRange?: Record<'above' | 'below', boolean>;
+  /** Grow the generation range by one, from an open-ended line */
+  onExtendRange?: (direction: 'above' | 'below') => void;
 }
 
 type TreeNode = GraphNode & Pick<Person, 'birthYear' | 'deathYear'> & { kinship?: string };
@@ -43,7 +51,20 @@ interface TooltipState {
   name: string;
   years: string;
   kinship: string;
+  /** A further line, in small type */
+  note?: string;
 }
+
+/** Length of an open-ended line to relatives not drawn, beyond the person's circle */
+const STUB_LENGTH = 28;
+const STUB_UNIT: Record<StubDirection, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+/** Where a stub starts: at the circle's edge, or on a couple's line for their hidden children */
+const stubStart = (stub: HiddenStub) => (stub.anchorIds.length > 1 ? 0 : NODE_RADIUS + 3);
+const stubLine = (stub: HiddenStub) => {
+  const [dx, dy] = STUB_UNIT[stub.direction];
+  const s = stubStart(stub);
+  return `M${dx * s},${dy * s}L${dx * (s + STUB_LENGTH)},${dy * (s + STUB_LENGTH)}`;
+};
 
 // Color scales for generations
 const MALE_COLORS: Record<number, string> = {
@@ -108,19 +129,23 @@ interface TreeLink {
 /**
  * How each relationship's line is drawn. Lines have round caps, which lengthen each dash by the
  * line width and shorten each gap by as much; `legendDash` is the pattern in the legend's sample.
- * The three partner lines differ in pattern as well: wife solid, concubine dashed, betrothed dotted.
+ * The partner lines differ in pattern as well: wife solid, concubine dashed, betrothed dotted,
+ * partner dash-dot; so do the parent lines: birth solid, adoptive long dashes, foster dots.
  */
 function linkStyle(type: RelationshipType): { stroke: string; width: number; dash: string | null; legendDash?: string } {
   switch (type) {
     case RelationshipType.PARENT_CHILD:
       return { stroke: '#8C857B', width: 1.5, dash: null };
     case RelationshipType.ADOPTIVE_PARENT:
+      return { stroke: '#8C857B', width: 1.5, dash: '8,5', legendDash: '5,4' };
     case RelationshipType.FOSTER_PARENT:
-      return { stroke: '#8C857B', width: 1.5, dash: '4,4' };
+      return { stroke: '#8C857B', width: 1.5, dash: '0.1,4', legendDash: '0.1,3.5' };
     case RelationshipType.SPOUSE:
       return { stroke: BRAND, width: 2, dash: null };
     case RelationshipType.BETROTHED:
       return { stroke: BRAND, width: 2, dash: '0.1,5', legendDash: '0.1,3.5' };
+    case RelationshipType.PARTNER:
+      return { stroke: BRAND, width: 2, dash: '6,5,0.1,5', legendDash: '4,4,0.1,4' };
     case RelationshipType.CONCUBINE:
       return { stroke: '#4D7C5B', width: 2, dash: '7,7', legendDash: '4,4' };
     default:
@@ -217,13 +242,28 @@ function treeLinks(
     .filter((r) => PARENTAL_TYPES.includes(r.type))
     .forEach((r) => parentLinks.set(r.personBId, [...(parentLinks.get(r.personBId) ?? []), r]));
   parentLinks.forEach((rels, childId) => {
-    const parents = [...new Set(rels.map((r) => r.personAId))];
-    if (parents.length === 2 && arePartners(parents[0], parents[1])) {
-      const [p, q] = parents;
-      const mother = parents.find((id) => genderOf(id) === GenderEnum.FEMALE) ?? q;
+    // Pair parents who are partners, those of the same kind first (birth parents, adoptive
+    // parents), so that a child with birth and adoptive parents still has one curve from each couple
+    const left = [...new Map(rels.map((r) => [r.personAId, r])).values()];
+    const pairs: [Relationship, Relationship][] = [];
+    for (const sameKind of [true, false]) {
+      for (let i = 0; i < left.length; i++) {
+        const j = left.findIndex(
+          (s, k) => k > i && (!sameKind || s.type === left[i].type) && arePartners(left[i].personAId, s.personAId)
+        );
+        if (j < 0) continue;
+        pairs.push([left[i], left[j]]);
+        left.splice(j, 1);
+        left.splice(i, 1);
+        i--;
+      }
+    }
+    pairs.forEach(([r, s]) => {
+      const [p, q] = [r.personAId, s.personAId];
+      const mother = genderOf(p) === GenderEnum.FEMALE ? p : q;
       links.push({
-        id: `couple-${childId}`,
-        type: rels.every((r) => r.type === rels[0].type) ? rels[0].type : RelationshipType.PARENT_CHILD,
+        id: `couple-${childId}-${p}`,
+        type: r.type === s.type ? r.type : RelationshipType.PARENT_CHILD,
         personIds: [p, q, childId],
         path: () => {
           const a = at(p);
@@ -232,16 +272,15 @@ function treeLinks(
           return curve(start, at(childId));
         },
       });
-    } else {
-      rels.forEach((r) =>
-        links.push({
-          id: r.id,
-          type: r.type,
-          personIds: [r.personAId, r.personBId],
-          path: () => curve(at(r.personAId), at(r.personBId)),
-        })
-      );
-    }
+    });
+    left.forEach((r) =>
+      links.push({
+        id: r.id,
+        type: r.type,
+        personIds: [r.personAId, r.personBId],
+        path: () => curve(at(r.personAId), at(r.personBId)),
+      })
+    );
   });
 
   // Other relationships join the two persons; over persons in between, an arch whose height grows
@@ -280,7 +319,13 @@ export function FamilyTreeCanvas({
   forestFocus = null,
   onSelectPerson,
   onEditPerson,
+  hiddenReason,
+  canExtendRange,
+  onExtendRange,
 }: FamilyTreeCanvasProps) {
+  // Read when a line is clicked, so changing them does not redraw the tree
+  const extendRef = useRef({ canExtendRange, onExtendRange });
+  extendRef.current = { canExtendRange, onExtendRange };
   const { t } = useLocale();
   const { options: kinshipOptions } = useKinshipSettings();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -297,6 +342,11 @@ export function FamilyTreeCanvas({
   const [isEmpty, setIsEmpty] = useState(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [hasMarriageOrder, setHasMarriageOrder] = useState(false);
+  const [hasHiddenStubs, setHasHiddenStubs] = useState(false);
+  // What the legend lists: the genders and relationship types drawn, joined into one string so
+  // an unchanged view does not render again
+  const [legendKeys, setLegendKeys] = useState('');
+  const inLegend = new Set(legendKeys.split(','));
 
   const kinshipPersons = allPersons ?? persons;
   const selfLabel = t('self');
@@ -433,7 +483,10 @@ export function FamilyTreeCanvas({
 
     nodesRef.current = nodes;
     setIsEmpty(nodes.length === 0);
-    if (nodes.length === 0) return;
+    if (nodes.length === 0) {
+      setLegendKeys('');
+      return;
+    }
 
     const nodeById = new Map(nodes.map((n) => [n.id, n]));
     const at = (id: string) => {
@@ -460,6 +513,84 @@ export function FamilyTreeCanvas({
       .attr('stroke-width', (d) => linkStyle(d.type).width)
       .attr('stroke-dasharray', (d) => linkStyle(d.type).dash)
       .attr('stroke-opacity', LINK_OPACITY);
+
+    // Open-ended lines where relatives are not drawn (hidden-relatives.ts), fading out; not for
+    // search results
+    const personById = new Map(kinshipPersons.map((p) => [p.id, p]));
+    const stubs =
+      !isForest && hiddenReason
+        ? hiddenStubs(visibleIds, relationships, hiddenReason, (id) => settled.get(id), (id) => personById.get(id)?.gender, DEFAULT_LAYOUT_OPTIONS.nodeSpacing)
+        : [];
+    setHasHiddenStubs(stubs.length > 0);
+    setLegendKeys(
+      [...new Set([...nodes.map((n) => n.gender), ...links.map((l) => l.type), ...stubs.map((s) => s.type)])].sort().join(',')
+    );
+    const maskId = (stub: HiddenStub) => `stub-fade-${stub.direction}-${stubStart(stub)}`;
+    new Map(stubs.map((s) => [maskId(s), s])).forEach((s, id) => {
+      // White at the start, black at the end, in the stub's own coordinates
+      const [dx, dy] = STUB_UNIT[s.direction];
+      const start = stubStart(s);
+      const gradient = defs
+        .append('linearGradient')
+        .attr('id', `${id}-gradient`)
+        .attr('gradientUnits', 'userSpaceOnUse')
+        .attr('x1', dx * start)
+        .attr('y1', dy * start)
+        .attr('x2', dx * (start + STUB_LENGTH))
+        .attr('y2', dy * (start + STUB_LENGTH));
+      gradient.append('stop').attr('offset', 0).attr('stop-color', '#FFFFFF');
+      gradient.append('stop').attr('offset', 1).attr('stop-color', '#000000');
+      const extent = NODE_RADIUS + STUB_LENGTH + 20;
+      defs
+        .append('mask')
+        .attr('id', id)
+        .attr('maskUnits', 'userSpaceOnUse')
+        .attr('x', -extent)
+        .attr('y', -extent)
+        .attr('width', 2 * extent)
+        .attr('height', 2 * extent)
+        .append('rect')
+        .attr('x', -extent)
+        .attr('y', -extent)
+        .attr('width', 2 * extent)
+        .attr('height', 2 * extent)
+        .attr('fill', `url(#${id}-gradient)`);
+    });
+    const rangeReason = (s: HiddenStub) => s.hidden.find((h) => h.reason !== 'filter')?.reason as 'above' | 'below' | undefined;
+    const canClick = (s: HiddenStub) => {
+      const reason = rangeReason(s);
+      return !!reason && !!extendRef.current.onExtendRange && !!extendRef.current.canExtendRange?.[reason];
+    };
+    const stub = g
+      .append('g')
+      .selectAll<SVGGElement, HiddenStub>('g')
+      .data(stubs)
+      .enter()
+      .append('g')
+      .style('cursor', (s) => (canClick(s) ? 'pointer' : 'default'));
+    stub
+      .append('path')
+      .attr('d', stubLine)
+      .attr('fill', 'none')
+      .attr('stroke', (s) => linkStyle(s.type).stroke)
+      .attr('stroke-width', (s) => linkStyle(s.type).width)
+      .attr('stroke-dasharray', (s) => linkStyle(s.type).dash)
+      .attr('stroke-linecap', 'round')
+      .attr('stroke-opacity', LINK_OPACITY)
+      .attr('mask', (s) => `url(#${maskId(s)})`);
+    // A wider, invisible line to point at
+    stub.append('path').attr('d', stubLine).attr('fill', 'none').attr('stroke', 'transparent').attr('stroke-width', 14);
+    stub
+      .filter((s) => s.hidden.length > 1)
+      .append('text')
+      .attr('x', (s) => STUB_UNIT[s.direction][0] * (stubStart(s) + STUB_LENGTH + 8))
+      .attr('y', (s) => STUB_UNIT[s.direction][1] * (stubStart(s) + STUB_LENGTH + 8))
+      .attr('text-anchor', 'middle')
+      .attr('dominant-baseline', 'central')
+      .attr('font-size', '10px')
+      .attr('font-weight', '600')
+      .attr('fill', '#8C857B')
+      .text((s) => s.hidden.length);
 
     // Nodes
     const node = g
@@ -596,6 +727,7 @@ export function FamilyTreeCanvas({
     const highlight = (personId: string | null) => {
       const isTheirs = (l: TreeLink) => !personId || l.personIds.includes(personId);
       link.attr('stroke-opacity', (l) => (isTheirs(l) ? LINK_OPACITY : FADED_LINK_OPACITY));
+      stub.attr('opacity', (s) => (!personId || s.anchorIds.includes(personId) ? 1 : FADED_LINK_OPACITY));
       badge.attr('opacity', (b) => (isTheirs(linkById.get(b.linkId)!) ? 1 : FADED_LINK_OPACITY));
     };
 
@@ -610,6 +742,43 @@ export function FamilyTreeCanvas({
       .on('mouseleave', () => {
         setTooltip(null);
         highlight(null);
+      });
+
+    const STUB_TITLES = { parents: 'hiddenParents', children: 'hiddenChildren', partners: 'hiddenPartners' } as const;
+    const MAX_NAMES = 6;
+    stub
+      .on('mouseenter', (event: MouseEvent, s) => {
+        const names = s.hidden.map((h) => personById.get(h.id)?.name ?? '?');
+        const reasons = new Set(s.hidden.map((h) => (h.reason === 'filter' ? 'filter' : 'range')));
+        const note = [
+          reasons.has('range') ? t(canClick(s) ? 'hiddenByRangeClick' : 'hiddenByRange') : null,
+          reasons.has('filter') ? t('hiddenByFilter') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        setTooltip({
+          ...tooltipPosition(event),
+          name: t(STUB_TITLES[s.kind]).replace('{n}', String(s.hidden.length)),
+          years: names.slice(0, MAX_NAMES).join('、') + (names.length > MAX_NAMES ? '…' : ''),
+          kinship: '',
+          note,
+        });
+        highlight(s.anchorIds[0]);
+      })
+      .on('mousemove', (event: MouseEvent) => {
+        setTooltip((prev) => (prev ? { ...prev, ...tooltipPosition(event) } : prev));
+      })
+      .on('mouseleave', () => {
+        setTooltip(null);
+        highlight(null);
+      })
+      .on('click', (event: MouseEvent, s) => {
+        event.stopPropagation();
+        const reason = rangeReason(s);
+        if (reason && canClick(s)) {
+          setTooltip(null);
+          extendRef.current.onExtendRange?.(reason);
+        }
       });
 
     // Marriage order: a numbered badge on each marriage line, near the end of the partner whose
@@ -664,6 +833,12 @@ export function FamilyTreeCanvas({
 
     const render = () => {
       link.attr('d', (d) => d.path());
+      stub.attr('transform', (s) => {
+        const points = s.anchorIds.map(at);
+        const x = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+        const y = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+        return `translate(${x}, ${y})`;
+      });
       placeBadges();
       node.attr('transform', (d) => `translate(${d.x ?? 0}, ${d.y ?? 0})`);
       nodes.forEach((n) => saved.set(n.id, { x: n.x ?? 0, y: n.y ?? 0 }));
@@ -709,7 +884,7 @@ export function FamilyTreeCanvas({
       glide?.stop();
       svg.interrupt();
     };
-  }, [persons, connectorIds, kinshipPersons, relationships, selectedPersonId, forestPositions, forestFocus, onSelectPerson, onEditPerson, selfLabel, centerOn, kinshipOptions]);
+  }, [persons, connectorIds, kinshipPersons, relationships, selectedPersonId, forestPositions, forestFocus, onSelectPerson, onEditPerson, selfLabel, centerOn, kinshipOptions, hiddenReason, t]);
 
   // The selected person chosen again (from search, say): glide back to them
   const selectedRef = useRef(selectedPersonId);
@@ -729,24 +904,44 @@ export function FamilyTreeCanvas({
       )}
 
       {/* Legend */}
-      <div className="absolute left-3 top-3 hidden sm:block rounded-lg border bg-card/90 px-3 py-2.5 text-xs shadow-sm backdrop-blur-sm">
+      {/* Only what the current view draws */}
+      <div
+        className={cn(
+          'absolute left-3 top-3 hidden rounded-lg border bg-card/90 px-3 py-2.5 text-xs shadow-sm backdrop-blur-sm',
+          legendKeys && 'sm:block'
+        )}
+      >
         <div className="mb-1.5 font-medium text-muted-foreground">{t('legend')}</div>
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full" style={{ background: MALE_COLORS[0] }} />
-            <span>{t('male')}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full" style={{ background: FEMALE_COLORS[0] }} />
-            <span>{t('female')}</span>
-          </div>
+          {inLegend.has(GenderEnum.MALE) && (
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full" style={{ background: MALE_COLORS[0] }} />
+              <span>{t('male')}</span>
+            </div>
+          )}
+          {inLegend.has(GenderEnum.FEMALE) && (
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full" style={{ background: FEMALE_COLORS[0] }} />
+              <span>{t('female')}</span>
+            </div>
+          )}
           {[
             { type: RelationshipType.PARENT_CHILD, label: t('parentChild') },
+            { type: RelationshipType.ADOPTIVE_PARENT, label: t('adoptiveParent') },
+            { type: RelationshipType.FOSTER_PARENT, label: t('fosterParent') },
             { type: RelationshipType.SPOUSE, label: t('spouse') },
             { type: RelationshipType.CONCUBINE, label: t('concubine') },
             { type: RelationshipType.BETROTHED, label: t('betrothed') },
-            { type: RelationshipType.SIBLING, label: t('otherRelations') },
-          ].map(({ type, label }) => {
+            { type: RelationshipType.PARTNER, label: t('partner') },
+            // Siblings, half siblings and sworn siblings share one style
+            {
+              type: RelationshipType.SIBLING,
+              label: t('otherRelations'),
+              also: [RelationshipType.HALF_SIBLING, RelationshipType.SWORN_SIBLING],
+            },
+          ]
+            .filter(({ type, also = [] }) => [type, ...also].some((x) => inLegend.has(x)))
+            .map(({ type, label }) => {
             const style = linkStyle(type);
             return (
               <div key={type} className="flex items-center gap-2">
@@ -775,6 +970,20 @@ export function FamilyTreeCanvas({
                 </text>
               </svg>
               <span>{t('marriageOrder')}</span>
+            </div>
+          )}
+          {hasHiddenStubs && (
+            <div className="flex items-center gap-2">
+              <svg width="16" height="6" aria-hidden="true">
+                <defs>
+                  <linearGradient id="legend-stub-fade" gradientUnits="userSpaceOnUse" x1="1" y1="0" x2="15" y2="0">
+                    <stop offset="0" stopColor="#8C857B" stopOpacity="1" />
+                    <stop offset="1" stopColor="#8C857B" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <line x1="1" y1="3" x2="15" y2="3" stroke="url(#legend-stub-fade)" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              <span>{t('relativesNotShown')}</span>
             </div>
           )}
           {connectorIds && connectorIds.size > 0 && (
@@ -822,6 +1031,7 @@ export function FamilyTreeCanvas({
               {tooltip.years && <span>{tooltip.years}</span>}
             </div>
           )}
+          {tooltip.note && <div className="mt-0.5 text-xs text-muted-foreground">{tooltip.note}</div>}
         </div>
       )}
     </div>

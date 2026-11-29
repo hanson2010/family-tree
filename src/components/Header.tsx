@@ -10,6 +10,7 @@ import { Languages, LogIn, LogOut, PanelLeft, Settings } from 'lucide-react';
 import { KinshipSettingsDialog } from '@/components/KinshipSettingsDialog';
 import { useLocale } from '@/components/LocaleProvider';
 import { Locale } from '@/lib/i18n';
+import { clearCachedTree } from '@/lib/tree-cache';
 
 interface HeaderProps {
   /** Opens the search and actions panel on small screens, folds or unfolds it on wide ones */
@@ -105,7 +106,11 @@ export function Header({ onToggleMenu }: HeaderProps) {
               variant="ghost"
               size="icon"
               className="h-9 w-9 text-muted-foreground"
-              onClick={() => signOut({ callbackUrl: '/' })}
+              onClick={async () => {
+                // The tree kept in this browser may hold private persons
+                await clearCachedTree();
+                await signOut({ callbackUrl: '/' });
+              }}
               title={t('signOut')}
               aria-label={t('signOut')}
             >
