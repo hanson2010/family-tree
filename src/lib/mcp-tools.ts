@@ -52,8 +52,11 @@ const TYPE_NAMES = Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [v, 
 const TYPE_HELP = `Relationship types (person A, person B):
 PARENT_CHILD, ADOPTIVE_PARENT, FOSTER_PARENT: A is the parent, B the child.
 SPOUSE, CONCUBINE, BETROTHED, PARTNER: a couple; for CONCUBINE the concubine is the woman. The order
-of a married couple is normalized when stored (the woman first), so either order is accepted.
+of a married man and woman is normalized when stored (the woman first), so either order is accepted.
+SPOUSE may also join two persons of the same gender, kept in the order given.
 PARTNER: a lasting couple who are not married, of either gender; either order.
+Partners, and spouses of the same gender, are named 伴侣 or 配偶 to each other, and no kinship terms
+are given through them.
 SIBLING, HALF_SIBLING, SWORN_SIBLING: siblings, either order.`;
 
 const year = z.number().int().min(0).max(2100);
