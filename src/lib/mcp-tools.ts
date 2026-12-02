@@ -23,7 +23,7 @@ import {
 import { aliases } from '@/lib/person-identity';
 import { fetchPublicImage } from '@/lib/safe-fetch';
 import { createUploadCode } from '@/lib/avatar-uploads';
-import { calculateDetailedRelationship } from '@/lib/chinese-kinship';
+import { KINSHIP_TERMS, calculateDetailedRelationship } from '@/lib/chinese-kinship';
 import type { Person, Relationship, SavedAvatar } from '@/types';
 import { Gender, RelationshipType } from '@/types';
 
@@ -172,9 +172,6 @@ const uploadInstructions = ({ uploadUrl, expiresAt }: { uploadUrl: string; expir
   command: `curl -F "file=@<path to the image file>" "${uploadUrl}"`,
   note: 'Replace <path to the image file> with the local path, keeping the @. JPEG, PNG, GIF or WebP, up to 10MB.',
 });
-
-/** The term calculateDetailedRelationship gives when it finds none */
-const UNKNOWN_KINSHIP = '未知关系';
 
 export function createFamilyTreeServer(userId: string): McpServer {
   const server = new McpServer(
@@ -443,7 +440,7 @@ with search_persons before creating them; creating a public person that matches 
         const persons = await listVisiblePersons(userId);
         const relationships = await listVisibleRelationships(userId);
         const { term, context } = calculateDetailedRelationship(fromId, toId, persons, relationships, { style, region });
-        const known = !!term && term !== UNKNOWN_KINSHIP;
+        const known = !!term && term !== KINSHIP_TERMS.BASIC.UNKNOWN;
         return {
           from: from.name,
           to: to.name,

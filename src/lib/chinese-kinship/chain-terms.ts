@@ -27,6 +27,8 @@ const OWN_TERM_TYPES: RelationshipType[] = [
   RelationshipType.SWORN_SIBLING,
   RelationshipType.BETROTHED,
   RelationshipType.PARTNER,
+  // 妾 and 夫君 to each other, not 妻子 and 丈夫 (wives-concubines.ts names the rest of the household)
+  RelationshipType.CONCUBINE,
 ];
 
 /** The longest chain in the table */

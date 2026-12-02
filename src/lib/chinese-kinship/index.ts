@@ -11,7 +11,7 @@ import type { RelationshipPath, KinshipSide } from './types';
 import { KinshipRelationshipType } from './types';
 import { findRelationshipPath, getGenderKey } from './path-finder';
 import { getChineseKinshipTerm } from './terms';
-import { EXTENDED_KINSHIP_TERMS } from './constants';
+import { EXTENDED_KINSHIP_TERMS, KINSHIP_TERMS } from './constants';
 import { householdTerm } from './wives-concubines';
 import { bloodTerm } from './blood-terms';
 import { siblingSpouseTerm } from './sibling-spouse-terms';
@@ -81,7 +81,7 @@ export function calculateDetailedRelationship(
 
   if (!fromPerson || !toPerson) {
     return {
-      term: '未知关系',
+      term: KINSHIP_TERMS.BASIC.UNKNOWN,
       path: null,
       context: { generationDiff: 0 },
     };
@@ -95,7 +95,8 @@ export function calculateDetailedRelationship(
       isUncoveredCouple(r, personMap)
   );
   if (couple) {
-    const term = couple.type === RelationshipType.PARTNER ? '伴侣' : couple.type === RelationshipType.BETROTHED ? '未婚配偶' : '配偶';
+    const { PARTNER, BETROTHED, SPOUSE } = KINSHIP_TERMS.BASIC;
+    const term = couple.type === RelationshipType.PARTNER ? PARTNER : couple.type === RelationshipType.BETROTHED ? BETROTHED : SPOUSE;
     return { term, path: null, context: { generationDiff: 0 } };
   }
   relationships = coveredRelationships(relationships, persons, personMap);
@@ -132,7 +133,7 @@ export function calculateDetailedRelationship(
 
   if (!path) {
     return {
-      term: '未知关系',
+      term: KINSHIP_TERMS.BASIC.UNKNOWN,
       path: null,
       context: { generationDiff: 0 },
     };

@@ -2,6 +2,40 @@ import type { Person, Relationship } from '@/types';
 import { RelationshipType } from '@/types';
 
 type Birth = Pick<Person, 'birthYear'>;
+/** What orders persons by birth, and settles ties by name */
+export type BirthOrdered = Pick<Person, 'id' | 'name' | 'birthYear' | 'birthMonth' | 'birthDay'>;
+
+/** Oldest first; persons without a birth year go last, then by name */
+export function compareByBirth(a: BirthOrdered, b: BirthOrdered): number {
+  const year = (p: BirthOrdered) => p.birthYear ?? Number.POSITIVE_INFINITY;
+  return (
+    year(a) - year(b) ||
+    (a.birthMonth ?? 13) - (b.birthMonth ?? 13) ||
+    (a.birthDay ?? 32) - (b.birthDay ?? 32) ||
+    a.name.localeCompare(b.name, 'zh-Hans-CN') ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+/** Union types in the order they stand when nothing else tells: wife, concubine, betrothed, partner */
+const UNION_RANK: RelationshipType[] = [
+  RelationshipType.SPOUSE,
+  RelationshipType.CONCUBINE,
+  RelationshipType.BETROTHED,
+  RelationshipType.PARTNER,
+];
+
+/**
+ * Settles unions that began at the same time, or whose order nothing else tells, the same way
+ * wherever they are ordered (the tree's order and the marriage numbers): by type, then by the
+ * partners' birth, then their names
+ */
+export function unionTie(a: Relationship, b: Relationship, partnerA?: BirthOrdered, partnerB?: BirthOrdered): number {
+  const byType = UNION_RANK.indexOf(a.type) - UNION_RANK.indexOf(b.type);
+  if (byType) return byType;
+  if (partnerA && partnerB) return compareByBirth(partnerA, partnerB);
+  return a.id.localeCompare(b.id);
+}
 
 /**
  * Which of two unions began first (negative: `a`): by start year; within the same year by month
@@ -62,12 +96,12 @@ export interface MarriageOrdinal {
 
 /**
  * For each marriage, its place among each partner's marriages, by start date (compareUnionStart,
- * using the birth years in `persons`). Only marriages with a start year are numbered, and only for
- * persons with at least two of them.
+ * using the birth years in `persons`, then unionTie, as the tree orders them). Only marriages with
+ * a start year are numbered, and only for persons with at least two of them.
  */
 export function marriageOrdinals(
   relationships: Relationship[],
-  persons: Map<string, Birth> = new Map()
+  persons: Map<string, BirthOrdered> = new Map()
 ): Map<string, MarriageOrdinal[]> {
   const marriages = relationships.filter((r) => MARRIAGE_TYPES.includes(r.type));
   const byPerson = new Map<string, Relationship[]>();
@@ -81,12 +115,7 @@ export function marriageOrdinals(
     if (dated.length < 2) return;
     const partner = (r: Relationship) => persons.get(r.personAId === personId ? r.personBId : r.personAId);
     dated
-      .sort(
-        (a, b) =>
-          compareUnionStart(a, b, partner(a), partner(b)) ||
-          (a.startMonth ?? 0) - (b.startMonth ?? 0) ||
-          (a.startDay ?? 0) - (b.startDay ?? 0)
-      )
+      .sort((a, b) => compareUnionStart(a, b, partner(a), partner(b)) || unionTie(a, b, partner(a), partner(b)))
       .forEach((r, i) => result.set(r.id, [...(result.get(r.id) ?? []), { personId, ordinal: i + 1 }]));
   });
   return result;

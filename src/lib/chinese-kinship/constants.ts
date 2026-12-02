@@ -14,6 +14,8 @@ export const KINSHIP_TERMS = {
     WIFE: '妻子',
     HUSBAND: '丈夫',
     SPOUSE: '配偶',
+    BETROTHED: '未婚配偶',
+    PARTNER: '伴侣',
     CONCUBINE: '妾',
     CONCUBINE_HUSBAND: '夫君',
     BETROTHED_FEMALE: '未婚妻',

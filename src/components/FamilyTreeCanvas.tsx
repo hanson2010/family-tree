@@ -6,7 +6,7 @@ import * as d3 from 'd3';
 import { Maximize2, Minus, Plus } from 'lucide-react';
 import type { Person, Relationship, GraphNode } from '@/types';
 import { Gender as GenderEnum, RelationshipType } from '@/types';
-import { getChineseRelationshipLabel } from '@/lib/chinese-kinship';
+import { KINSHIP_TERMS, getChineseRelationshipLabel } from '@/lib/chinese-kinship';
 import { useKinshipSettings } from '@/components/KinshipSettingsProvider';
 import { closeKinIds } from '@/lib/kinship-scope';
 import { DEFAULT_LAYOUT_OPTIONS, PARENTAL_TYPES, PARTNER_TYPES, layoutFamilyTree } from '@/lib/tree-layout';
@@ -90,7 +90,6 @@ const FEMALE_COLORS: Record<number, string> = {
 const UNKNOWN_COLOR = '#A8A29E';
 const INK = '#2B2622';
 const BRAND = '#B5402A';
-const UNKNOWN_KINSHIP = '未知关系';
 
 const NODE_RADIUS = 26;
 /** Smallest text in the tree (kinship terms), in tree units */
@@ -472,7 +471,7 @@ export function FamilyTreeCanvas({
       } else if (selectedPersonId && closeIds?.has(person.id)) {
         try {
           const term = getChineseRelationshipLabel(selectedPersonId, person.id, kinshipPersons, relationships, kinshipOptions);
-          if (term && term !== UNKNOWN_KINSHIP) kinship = term;
+          if (term && term !== KINSHIP_TERMS.BASIC.UNKNOWN) kinship = term;
         } catch {
           // No kinship term for this pair
         }

@@ -1,5 +1,5 @@
 import relationship from 'relationship.js';
-import { getChineseRelationshipLabel } from '@/lib/chinese-kinship';
+import { KINSHIP_TERMS, getChineseRelationshipLabel } from '@/lib/chinese-kinship';
 import { Gender, RelationshipType, type Person, type Relationship } from '@/types';
 
 /**
@@ -157,7 +157,7 @@ export type Verdict = 'agrees' | 'general' | 'differs' | 'unknown' | 'none';
 export function compare(term: string, chain: Step[], speakerMale: boolean): { verdict: Verdict; oracle: string[] } {
   const sex = speakerMale ? 1 : 0;
   const oracle = relationship({ text: chain.join('的'), sex });
-  if (!term || term === '未知关系') return { verdict: 'none', oracle };
+  if (!term || term === KINSHIP_TERMS.BASIC.UNKNOWN) return { verdict: 'none', oracle };
   const alternatives = term.split('/');
   if (alternatives.some((a) => oracle.includes(a))) return { verdict: 'agrees', oracle };
   let known = false;

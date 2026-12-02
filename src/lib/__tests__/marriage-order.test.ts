@@ -79,7 +79,10 @@ describe('marriageOrdinals', () => {
         marriage('qiutong', '贾琏', '秋桐', [1733], RelationshipType.CONCUBINE),
         marriage('erjie', '贾琏', '尤二姐', [1733, 7], RelationshipType.CONCUBINE),
       ],
-      new Map([['秋桐', { birthYear: 1717 }], ['尤二姐', { birthYear: 1715 }]])
+      new Map([
+        ['秋桐', { id: '秋桐', name: '秋桐', birthYear: 1717 }],
+        ['尤二姐', { id: '尤二姐', name: '尤二姐', birthYear: 1715 }],
+      ])
     );
     expect([result.get('wife'), result.get('erjie'), result.get('qiutong')].map((o) => o?.[0].ordinal)).toEqual([1, 2, 3]);
   });

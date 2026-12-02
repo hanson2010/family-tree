@@ -1,6 +1,8 @@
 import type { Person, Relationship } from '@/types';
 import { Gender, RelationshipType } from '@/types';
-import { orderUnions } from '@/lib/marriage-order';
+import { compareByBirth, orderUnions, unionTie } from '@/lib/marriage-order';
+
+export { compareByBirth };
 
 /**
  * Family tree layout: one row per generation, in a fixed order.
@@ -31,6 +33,8 @@ export const PARENTAL_TYPES: RelationshipType[] = [
 ];
 
 const SIBLING_TYPES: RelationshipType[] = [RelationshipType.SIBLING, RelationshipType.HALF_SIBLING];
+/** How much a parent the child is not drawn under (an adoptive father, say) is drawn toward it */
+const LIGHT_PULL = 0.05;
 
 export interface LayoutOptions {
   /** Distance between the centers of two persons next to each other */
@@ -73,40 +77,30 @@ function husbandFirst(unit: Unit): string[] {
   return unit.middle ? [unit.middle, ...unit.members.filter((id) => id !== unit.middle)] : unit.members;
 }
 
-/** Oldest first; persons without a birth year go last, then by name */
-export function compareByBirth(a: LayoutPerson, b: LayoutPerson): number {
-  const year = (p: LayoutPerson) => p.birthYear ?? Number.POSITIVE_INFINITY;
-  return (
-    year(a) - year(b) ||
-    (a.birthMonth ?? 13) - (b.birthMonth ?? 13) ||
-    (a.birthDay ?? 32) - (b.birthDay ?? 32) ||
-    a.name.localeCompare(b.name, 'zh-Hans-CN') ||
-    a.id.localeCompare(b.id)
-  );
-}
 
 /**
- * Positions in a fixed order that minimize the squared distance to `desired`, keeping
+ * Positions in a fixed order that minimize the weighted squared distance to `desired`, keeping
  * neighbours at least `minGap[i]` apart (between i and i + 1). Pool-adjacent-violators.
  */
-function placeInOrder(desired: number[], minGap: number[]): number[] {
+function placeInOrder(desired: number[], weights: number[], minGap: number[]): number[] {
   const offsets = [0];
   for (let i = 1; i < desired.length; i++) offsets.push(offsets[i - 1] + minGap[i - 1]);
-  const blocks: { sum: number; count: number }[] = [];
+  const blocks: { sum: number; weight: number; count: number }[] = [];
   desired.forEach((d, i) => {
-    blocks.push({ sum: d - offsets[i], count: 1 });
+    blocks.push({ sum: weights[i] * (d - offsets[i]), weight: weights[i], count: 1 });
     while (blocks.length > 1) {
       const last = blocks[blocks.length - 1];
       const prev = blocks[blocks.length - 2];
-      if (prev.sum / prev.count <= last.sum / last.count) break;
+      if (prev.sum / prev.weight <= last.sum / last.weight) break;
       prev.sum += last.sum;
+      prev.weight += last.weight;
       prev.count += last.count;
       blocks.pop();
     }
   });
   const result: number[] = [];
   blocks.forEach((b) => {
-    for (let i = 0; i < b.count; i++) result.push(b.sum / b.count + offsets[result.length]);
+    for (let i = 0; i < b.count; i++) result.push(b.sum / b.weight + offsets[result.length]);
   });
   return result;
 }
@@ -122,6 +116,8 @@ export function layoutFamilyTree(
 
   const parentsOf = new Map<string, string[]>();
   const childrenOf = new Map<string, string[]>();
+  /** The kind of each parent's link to a child, under `${parent}>${child}` */
+  const parentKind = new Map<string, RelationshipType>();
   const partnersOf = new Map<string, Relationship[]>();
   const siblingsOf = new Map<string, string[]>();
   const push = <K, T>(map: Map<K, T[]>, key: K, value: T) => {
@@ -133,6 +129,7 @@ export function layoutFamilyTree(
     if (PARENTAL_TYPES.includes(r.type)) {
       push(parentsOf, r.personBId, r.personAId);
       push(childrenOf, r.personAId, r.personBId);
+      parentKind.set(`${r.personAId}>${r.personBId}`, r.type);
     } else if (PARTNER_TYPES.includes(r.type) && gen(r.personAId) === gen(r.personBId)) {
       push(partnersOf, r.personAId, r);
       push(partnersOf, r.personBId, r);
@@ -154,7 +151,6 @@ export function layoutFamilyTree(
     const units: Unit[] = [];
     const take = (lead: LayoutPerson) => {
       if (unitOf.has(lead.id)) return;
-      const rank = (r: Relationship) => PARTNER_TYPES.indexOf(r.type);
       const partners = orderUnions(
         (partnersOf.get(lead.id) ?? [])
           .map((r) => ({ r, other: byId.get(r.personAId === lead.id ? r.personBId : r.personAId)! }))
@@ -167,7 +163,7 @@ export function layoutFamilyTree(
           ),
         ({ r }) => r,
         ({ other }) => other,
-        (a, b) => rank(a.r) - rank(b.r) || compareByBirth(a.other, b.other)
+        (a, b) => unionTie(a.r, b.r, a.other, b.other)
       ).map(({ other }) => other.id);
       const wives = [...new Set(partners)];
       // A man with two wives, one of whom has another husband with no other partner, stands
@@ -196,11 +192,8 @@ export function layoutFamilyTree(
     // A woman married more than once stands between her husbands: the first (by marriage date,
     // then birth) on her left, the later ones on her right. Only when none of them has another
     // partner in this row; otherwise the usual couples below.
-    const byMarriage = (a: { r: Relationship; other: LayoutPerson }, b: { r: Relationship; other: LayoutPerson }) =>
-      (a.r.startYear ?? Number.POSITIVE_INFINITY) - (b.r.startYear ?? Number.POSITIVE_INFINITY) ||
-      (a.r.startMonth ?? 13) - (b.r.startMonth ?? 13) ||
-      (a.r.startDay ?? 32) - (b.r.startDay ?? 32) ||
-      compareByBirth(a.other, b.other);
+    const byMarriage = (husbands: { r: Relationship; other: LayoutPerson }[]) =>
+      orderUnions(husbands, ({ r }) => r, ({ other }) => other, (a, b) => unionTie(a.r, b.r, a.other, b.other));
     row
       .filter((p) => p.gender !== Gender.MALE)
       .forEach((woman) => {
@@ -213,7 +206,7 @@ export function layoutFamilyTree(
           (partnersOf.get(id) ?? []).every((r) => r.personAId === woman.id || r.personBId === woman.id)
         );
         if (!onlyHers) return;
-        const [first, ...later] = [...new Set(husbands.sort(byMarriage).map(({ other }) => other.id))];
+        const [first, ...later] = [...new Set(byMarriage(husbands).map(({ other }) => other.id))];
         const unit: Unit = { members: [first, woman.id, ...later], parentUnit: null, group: -1, x: 0 };
         unit.members.forEach((id) => unitOf.set(id, unit));
         units.push(unit);
@@ -433,23 +426,77 @@ export function layoutFamilyTree(
   };
   const mean = (values: number[]) => values.reduce((s, v) => s + v, 0) / values.length;
 
-  // Alternate top-down and bottom-up sweeps; each member pulls the unit so that it sits
-  // centered under its parents and over its children
-  for (let sweep = 0; sweep < 24; sweep++) {
+  // Every child should sit centered under where its line starts (anchorOf). The units are placed
+  // to come as close to that as the order allows, in least squares: one term per child, so a unit
+  // is pulled up toward its members' parents and down toward its members' children, as that term
+  // weighs. Rows are solved in turn, top-down then bottom-up, each step lowering the same total, so
+  // the layout settles instead of drifting sideways with rows trailing each other.
+  const parentsAbove = (id: string) => (parentsOf.get(id) ?? []).filter((p) => gen(p) === gen(id) - 1);
+  const childrenBelow = (id: string) => (childrenOf.get(id) ?? []).filter((c) => gen(c) === gen(id) + 1);
+  const arePartners = (a: string, b: string) =>
+    (partnersOf.get(a) ?? []).some((r) => r.personAId === b || r.personBId === b);
+  /**
+   * The parents a child is drawn under, as the canvas starts the child's line: of the birth
+   * parents (adoptive and foster parents only when there are none), a couple standing side by
+   * side by the middle of their line, a couple standing apart (a wife between them) by the mother;
+   * otherwise all of them, by their middle
+   */
+  const anchorOf = (child: string): string[] => {
+    const parents = parentsAbove(child);
+    const birth = parents.filter((p) => parentKind.get(`${p}>${child}`) === RelationshipType.PARENT_CHILD);
+    const group = birth.length > 0 ? birth : parents;
+    if (group.length !== 2 || !arePartners(group[0], group[1])) return group;
+    const [a, b] = group;
+    const unit = unitOf.get(a);
+    if (unit && unit === unitOf.get(b) && Math.abs(unit.members.indexOf(a) - unit.members.indexOf(b)) === 1) return group;
+    return [group.find((p) => byId.get(p)?.gender === Gender.FEMALE) ?? b];
+  };
+  /** Where a unit should be, and how much that matters; a unit with no parents or children stays */
+  const target = (u: Unit): { x: number; weight: number } => {
+    let sum = 0;
+    let weight = 0;
+    // Each member under their parents
+    u.members.forEach((id) => {
+      const parents = anchorOf(id);
+      if (parents.length === 0) return;
+      sum += mean(parents.map(xOf)) - offset(u, id);
+      weight += 1;
+    });
+    // Each member's child under the parents it is drawn under, some of whom may stand in other
+    // units: the unit's place that would center the child, weighed by the unit's share of them.
+    // A child drawn under others (its birth parents, or its mother in another unit) pulls this
+    // unit only lightly, so it stands near the child without moving them.
+    new Set(u.members.flatMap(childrenBelow)).forEach((child) => {
+      const parents = anchorOf(child);
+      const inside = parents.filter((p) => unitOf.get(p) === u);
+      if (inside.length === 0) {
+        const own = u.members.filter((m) => parentsAbove(child).includes(m));
+        sum += LIGHT_PULL * (xOf(child) - mean(own.map((m) => offset(u, m))));
+        weight += LIGHT_PULL;
+        return;
+      }
+      const outside = parents.filter((p) => unitOf.get(p) !== u);
+      const share = inside.length / parents.length;
+      const x =
+        (parents.length * xOf(child) -
+          inside.reduce((s, p) => s + offset(u, p), 0) -
+          outside.reduce((s, p) => s + xOf(p), 0)) /
+        inside.length;
+      sum += share * share * x;
+      weight += share * share;
+    });
+    return weight > 0 ? { x: sum / weight, weight } : { x: u.x, weight: 1e-3 };
+  };
+  for (let sweep = 0; sweep < 40; sweep++) {
     const rows = sweep % 2 === 0 ? ordered.map((_, i) => i) : ordered.map((_, i) => ordered.length - 1 - i);
     rows.forEach((r) => {
       const row = ordered[r];
-      const desired = row.map((u) => {
-        const pulls: number[] = [];
-        u.members.forEach((id) => {
-          const parents = (parentsOf.get(id) ?? []).filter((p) => gen(p) === gen(id) - 1);
-          const children = (childrenOf.get(id) ?? []).filter((c) => gen(c) === gen(id) + 1);
-          if (parents.length) pulls.push(mean(parents.map(xOf)) - offset(u, id));
-          if (children.length) pulls.push(mean(children.map(xOf)) - offset(u, id));
-        });
-        return pulls.length ? mean(pulls) : u.x;
-      });
-      placeInOrder(desired, gaps[r]).forEach((x, i) => {
+      const targets = row.map(target);
+      placeInOrder(
+        targets.map((t) => t.x),
+        targets.map((t) => t.weight),
+        gaps[r]
+      ).forEach((x, i) => {
         row[i].x = x;
       });
     });

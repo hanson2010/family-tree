@@ -84,7 +84,7 @@ export function getChineseKinshipTerm(
       return getBetrothedTerm(fromGender);
 
     case KinshipRelationshipType.PARTNER:
-      return '伴侣';
+      return KINSHIP_TERMS.BASIC.PARTNER;
 
     case KinshipRelationshipType.ADOPTIVE_PARENT:
       return getAdoptiveParentTerm(toGender);
